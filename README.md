@@ -10,7 +10,7 @@ MyBatis、JPA（Hibernate）、jOOQ の 3 つで、同じ振り分けが同じ�
 | | 内容 |
 | --- | --- |
 | Java | 25 |
-| Spring Boot | 4.1.1 |
+| Spring Boot | 4.1.3 |
 | ビルド | Gradle 9.7 |
 | モジュール構成の検証 | Spring Modulith 2.1.1 |
 | 整形 | Spotless |

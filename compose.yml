@@ -1,5 +1,8 @@
 # Reader/Writer 振り分けの検証環境
 # MySQL と PostgreSQL のそれぞれについて、プライマリとレプリカを立ち上げる
+# コンテナ名を置き場所のディレクトリ名に依存させないため、プロジェクト名を固定する
+name: replica-routing
+
 services:
 
   mysql-primary:

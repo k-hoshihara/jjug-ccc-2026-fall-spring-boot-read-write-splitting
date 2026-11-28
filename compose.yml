@@ -1,0 +1,120 @@
+# Reader/Writer 振り分けの検証環境
+# MySQL と PostgreSQL のそれぞれについて、プライマリとレプリカを立ち上げる
+services:
+
+  mysql-primary:
+    image: mysql:8.4
+    command: >
+      --server-id=1
+      --log-bin=mysql-bin
+      --gtid-mode=ON
+      --enforce-gtid-consistency=ON
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: sample
+    ports:
+      - "13306:3306"
+    volumes:
+      - ./docker/mysql/primary-init.sql:/docker-entrypoint-initdb.d/00-primary.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  # 読み取り専用は mysql-replication-setup がレプリケーション開始後に設定する。
+  # 起動時に --super-read-only を指定すると、エントリポイントの初期化がブロックされる。
+  mysql-replica:
+    image: mysql:8.4
+    command: >
+      --server-id=2
+      --log-bin=mysql-bin
+      --gtid-mode=ON
+      --enforce-gtid-consistency=ON
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: sample
+    ports:
+      - "13307:3306"
+    volumes:
+      - ./docker/mysql/replica-init.sql:/docker-entrypoint-initdb.d/00-replica.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  mysql-replication-setup:
+    image: mysql:8.4
+    depends_on:
+      mysql-primary:
+        condition: service_healthy
+      mysql-replica:
+        condition: service_healthy
+    restart: "no"
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        set -eu
+        STATUS=$$(mysql -h mysql-primary -uroot -proot -N -B -e "SHOW BINARY LOG STATUS")
+        FILE=$$(echo "$$STATUS" | awk '{print $$1}')
+        POS=$$(echo "$$STATUS" | awk '{print $$2}')
+        echo "primary binlog: $$FILE / $$POS"
+        mysql -h mysql-replica -uroot -proot -e "
+          STOP REPLICA;
+          CHANGE REPLICATION SOURCE TO
+            SOURCE_HOST='mysql-primary',
+            SOURCE_USER='repl',
+            SOURCE_PASSWORD='repl',
+            SOURCE_LOG_FILE='$$FILE',
+            SOURCE_LOG_POS=$$POS,
+            GET_SOURCE_PUBLIC_KEY=1;
+          START REPLICA;
+          SET GLOBAL read_only = ON;
+          SET GLOBAL super_read_only = ON;
+        "
+        sleep 3
+        mysql -h mysql-replica -uroot -proot -e "SHOW REPLICA STATUS\G" | grep -E 'Replica_IO_Running|Replica_SQL_Running|Last_Error'
+
+  postgres-primary:
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: sample
+    ports:
+      - "15432:5432"
+    volumes:
+      - ./docker/postgres/primary-init.sh:/docker-entrypoint-initdb.d/00-primary.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sample"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  postgres-replica:
+    image: postgres:18
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    environment:
+      PGUSER: postgres
+    ports:
+      - "15433:5432"
+    user: postgres
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        set -eu
+        if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+          echo "pg_basebackup を実行してスタンバイを作成する"
+          rm -rf "$$PGDATA"
+          mkdir -p "$$PGDATA"
+          chmod 0700 "$$PGDATA"
+          pg_basebackup -h postgres-primary -p 5432 -U postgres -D "$$PGDATA" -Fp -Xs -R -P
+        fi
+        exec docker-entrypoint.sh postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 5s
+      retries: 40

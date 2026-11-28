@@ -1,0 +1,9 @@
+package com.example.replica;
+
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+
+/** MySQL に対する、LazyConnectionDataSourceProxy を使わない構成の検証。 */
+@SpringBootTest(properties = "app.datasource.lazy=false")
+@ActiveProfiles("mysql")
+class MySqlWithoutLazyProxyIntegrationTest extends AbstractWithoutLazyProxyIntegrationTest {}

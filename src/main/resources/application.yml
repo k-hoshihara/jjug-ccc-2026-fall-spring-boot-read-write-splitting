@@ -1,0 +1,56 @@
+spring:
+  application:
+    name: replica-routing-samples
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+  sql:
+    init:
+      mode: never
+
+app:
+  datasource:
+    lazy: true
+
+---
+spring:
+  config:
+    activate:
+      on-profile: mysql
+  jooq:
+    sql-dialect: mysql
+
+app:
+  database: mysql
+  node-query: "SELECT @@read_only"
+  datasource:
+    writer:
+      url: jdbc:mysql://localhost:13306/sample
+      username: app
+      password: app
+    reader:
+      url: jdbc:mysql://localhost:13307/sample
+      username: app
+      password: app
+
+---
+spring:
+  config:
+    activate:
+      on-profile: postgres
+  jooq:
+    sql-dialect: postgres
+
+app:
+  database: postgres
+  node-query: "SELECT pg_is_in_recovery()"
+  datasource:
+    writer:
+      url: jdbc:postgresql://localhost:15432/sample
+      username: postgres
+      password: postgres
+    reader:
+      url: jdbc:postgresql://localhost:15433/sample
+      username: postgres
+      password: postgres
